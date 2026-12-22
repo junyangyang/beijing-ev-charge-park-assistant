@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>北京新能源车充电停车空间智能助手 · 高德探图者 V2</title>
+<meta name="description" content="基于高德开放平台 URI API 与 JS API 的北京充电站、停车场智能推荐助手">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#0b1220;color:#e8eef7}
+header{padding:20px;background:linear-gradient(135deg,#0f2a5c,#0a7a5c)}h1{margin:0;font-size:24px}header p{opacity:.85;margin:6px 0 0}
+.stats{display:flex;gap:12px;flex-wrap:wrap;padding:14px 20px}.stat{background:#16233d;border:1px solid #26395e;border-radius:12px;padding:12px 16px;min-width:140px}.stat b{font-size:22px;color:#4ade80;display:block}
+main{display:grid;grid-template-columns:380px 1fr;gap:14px;padding:0 20px 20px}@media(max-width:860px){main{grid-template-columns:1fr}}
+.panel{background:#121e33;border:1px solid #26395e;border-radius:14px;padding:14px}
+input,select,button{padding:10px;border-radius:9px;border:1px solid #33507f;background:#0d1830;color:#e8eef7;width:100%;margin:5px 0}
+button{background:#1677ff;border:0;cursor:pointer;font-weight:600}button.ghost{background:#1d2f52}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.card{background:#16233d;border:1px solid #2b4470;border-radius:12px;padding:12px;margin:10px 0;cursor:pointer}.card:hover{border-color:#4ade80}.card.active{border-color:#facc15}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;background:#14532d;color:#bbf7d0;font-size:12px;margin-right:5px}.tag.park{background:#1e3a8a;color:#bfdbfe}
+#map{height:560px;border-radius:12px;overflow:hidden;background:#dbeafe}#map iframe{width:100%;height:100%;border:0}
+.small{font-size:13px;opacity:.8;line-height:1.6}.score{color:#facc15;font-weight:700}
+a.btn{display:block;text-align:center;padding:11px;border-radius:9px;background:#16a34a;color:#fff;text-decoration:none;font-weight:700;margin:7px 0}a.btn.blue{background:#1677ff}
+</style>
+</head>
+<body>
+<header><h1>⚡ 北京新能源车充电停车空间智能助手</h1><p>高德探图者计划 V2 作品 · 充电 + 停车一站式智能推荐 · 海淀首选试点</p></header>
+<section class="stats">
+<div class="stat"><b>6,500</b>城六区充电站 POI</div><div class="stat"><b>14,000</b>城六区停车场 POI</div>
+<div class="stat"><b>海淀</b>首选试点区域</div><div class="stat"><b id="count">-</b>当前推荐点位</div>
+</section>
+<main>
+<section class="panel">
+<h3>🔎 智能搜索与筛选</h3>
+<input id="kw" placeholder="搜索：中关村 / 国贸 / 充电站 / 停车场">
+<div class="row"><select id="district"><option value="">全部区域</option><option>海淀</option><option>朝阳</option><option>东城</option><option>西城</option><option>丰台</option><option>石景山</option></select>
+<select id="type"><option value="">充电+停车</option><option value="charge">只看充电</option><option value="park">只看停车</option><option value="both">充停一体</option></select></div>
+<div class="row"><select id="sort"><option value="score">智能推荐优先</option><option value="dist">距市中心近优先</option></select>
+<button onclick="locate()">📍 使用我的位置</button></div>
+<button class="ghost" onclick="gaodeSearch()">在高德地图搜索当前关键词 ↗</button>
+<details><summary class="small">高级：填入高德 JS API Key 启用站内地图与实时 POI</summary>
+<input id="key" placeholder="高德 Web端(JS API) Key"><input id="sec" placeholder="安全密钥 securityJsCode（可选）">
+<button onclick="saveKey()">保存并加载高德 JS API</button><p class="small">Key 仅存浏览器 localStorage，不上传。无 Key 时使用高德 URI API 实现地图标记、搜索与一键导航真实跳转。</p></details>
+<div id="list"></div>
+</section>
+<section>
+<div class="panel"><div id="map"></div><p class="small" id="mapNote">地图由高德地图 URI API 驱动，点击点位可切换标记。</p></div>
+<div class="panel" id="detail" style="margin-top:14px"></div>
+<div class="panel" style="margin-top:14px"><h3>🧠 智能推荐逻辑</h3><p class="small">综合评分 = 充停一体（40分）+ 区域供需匹配（30分）+ 交通便利（20分）+ 试点优先级（10分）。V1 业务分析结论：北京城六区设施基数大但错配显著，海淀为首选试点，MVP 聚焦可信供给聚合、智能推荐、一键导航。首月验证指标：搜索转化率、导航点击率、充停一体点位占比。</p></div>
+</section>
+</main>
+<script>
+// 北京城六区代表性充停区域点位（坐标为区域中心，实时 POI 以高德搜索/JS API 为准）
+const POIS=[
+{name:"中关村充停枢纽",district:"海淀",type:"both",lng:116.315,lat:39.984,desc:"科技园区密集，通勤充电需求高",score:96},
+{name:"五道口充停点",district:"海淀",type:"both",lng:116.338,lat:39.992,desc:"高校与商业混合，夜间停车需求高",score:92},
+{name:"上地软件园充停点",district:"海淀",type:"charge",lng:116.298,lat:40.053,desc:"园区通勤快充场景",score:90},
+{name:"国贸 CBD 充停枢纽",district:"朝阳",type:"both",lng:116.461,lat:39.909,desc:"商务区高周转，错峰充电价值高",score:95},
+{name:"望京充停点",district:"朝阳",type:"both",lng:116.481,lat:40.002,desc:"居住+办公混合，社区充电缺口明显",score:91},
+{name:"三里屯停车充电点",district:"朝阳",type:"park",lng:116.455,lat:39.933,desc:"商业休闲停车，充电为增值服务",score:86},
+{name:"王府井充停点",district:"东城",type:"park",lng:116.411,lat:39.915,desc:"核心商圈停车紧张",score:85},
+{name:"东直门充停点",district:"东城",type:"charge",lng:116.434,lat:39.941,desc:"交通枢纽换乘充电",score:84},
+{name:"西单充停枢纽",district:"西城",type:"both",lng:116.374,lat:39.914,desc:"商圈与办公叠加",score:88},
+{name:"金融街停车充电点",district:"西城",type:"park",lng:116.359,lat:39.916,desc:"商务停车刚需",score:87},
+{name:"丰台科技园充停点",district:"丰台",type:"both",lng:116.287,lat:39.832,desc:"园区新能源车渗透率高",score:89},
+{name:"丽泽商务区充停点",district:"丰台",type:"charge",lng:116.323,lat:39.872,desc:"新兴商务区供给待补",score:83},
+{name:"石景山万达充停点",district:"石景山",type:"both",lng:116.221,lat:39.907,desc:"区域商业中心充停一体",score:82},
+{name:"首钢园充停点",district:"石景山",type:"charge",lng:116.165,lat:39.914,desc:"文旅活动充电场景",score:80},
+];
+let current=POIS[0], myPos=null, amap=null, markers=[];
+const $=id=>document.getElementById(id);
+function distKm(a,b){const R=6371,dLa=(b.lat-a.lat)*Math.PI/180,dLo=(b.lng-a.lng)*Math.PI/180;const x=Math.sin(dLa/2)**2+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLo/2)**2;return (2*R*Math.asin(Math.sqrt(x))).toFixed(1)}
+function typeName(t){return t==="both"?"充停一体":t==="charge"?"充电站":"停车场"}
+function filtered(){let kw=$("kw").value.trim(),d=$("district").value,t=$("type").value;
+let arr=POIS.filter(p=>(!d||p.district===d)&&(!t||p.type===t)&&(!kw||(p.name+p.district+typeName(p.type)).includes(kw)));
+const center=myPos||{lng:116.397,lat:39.916};
+arr.sort((a,b)=>$("sort").value==="dist"?distKm(center,a)-distKm(center,b):b.score-a.score);return arr}
+function render(){const arr=filtered();$("count").textContent=arr.length;
+$("list").innerHTML=arr.map((p,i)=>`<div class="card ${p===current?'active':''}" onclick="selectPoi(${POIS.indexOf(p)})"><b>${p.name}</b> <span class="score">${p.score}分</span><br><span class="tag">${p.district}区</span><span class="tag park">${typeName(p.type)}</span><p class="small">${p.desc} · 距${myPos?'我':'市中心'} ${distKm(myPos||{lng:116.397,lat:39.916},p)} km</p></div>`).join("")||'<p class="small">无匹配点位，试试在高德地图搜索。</p>';
+renderDetail(); if(amap) drawMarkers(arr); else showUriMap(current)}
+function selectPoi(i){current=POIS[i];render()}
+function renderDetail(){const p=current;const kw=encodeURIComponent(p.district+"区 "+(p.type==="park"?"停车场":"充电站"));
+$("detail").innerHTML=`<h3>${p.name}</h3><p><span class="tag">${p.district}区</span><span class="tag park">${typeName(p.type)}</span> <span class="score">智能评分 ${p.score}</span></p>
+<p class="small">${p.desc}<br>坐标：${p.lng}, ${p.lat}（高德坐标系 GCJ-02）</p>
+<a class="btn" target="_blank" href="https://uri.amap.com/navigation?to=${p.lng},${p.lat},${encodeURIComponent(p.name)}&mode=car&src=tantuzhe-v2&callnative=1">🚗 一键导航到这里（高德）</a>
+<a class="btn blue" target="_blank" href="https://uri.amap.com/search?keyword=${kw}&city=北京&src=tantuzhe-v2&callnative=1">🔎 在高德查看周边真实${typeName(p.type)} POI</a>
+<a class="btn blue" target="_blank" href="https://uri.amap.com/marker?position=${p.lng},${p.lat}&name=${encodeURIComponent(p.name)}&src=tantuzhe-v2&callnative=1">📍 在高德地图打开此点位</a>`}
+function showUriMap(p){$("map").innerHTML=`<iframe title="高德地图" src="https://uri.amap.com/marker?position=${p.lng},${p.lat}&name=${encodeURIComponent(p.name)}&src=tantuzhe-v2"></iframe>`}
+function gaodeSearch(){const kw=encodeURIComponent(($("kw").value.trim()||"充电站")+" "+($("district").value||"北京"));window.open(`https://uri.amap.com/search?keyword=${kw}&city=北京&src=tantuzhe-v2&callnative=1`,"_blank")}
+function locate(){if(!navigator.geolocation)return alert("浏览器不支持定位");navigator.geolocation.getCurrentPosition(pos=>{myPos={lng:pos.coords.longitude,lat:pos.coords.latitude};$("sort").value="dist";render();alert("定位成功，已按距离排序（坐标近似）")},()=>alert("定位失败，请允许定位权限"))}
+function saveKey(){localStorage.setItem("amapKey",$("key").value.trim());localStorage.setItem("amapSec",$("sec").value.trim());loadAmap()}
+function loadAmap(){const key=localStorage.getItem("amapKey");if(!key)return;const sec=localStorage.getItem("amapSec");
+if(sec)window._AMapSecurityConfig={securityJsCode:sec};
+const s=document.createElement("script");s.src=`https://webapi.amap.com/maps?v=2.0&key=${key}&plugin=AMap.PlaceSearch,AMap.Scale,AMap.ToolBar`;
+s.onload=()=>{amap=new AMap.Map("map",{zoom:11,center:[116.397,39.916]});amap.addControl(new AMap.Scale());amap.addControl(new AMap.ToolBar());
+$("mapNote").textContent="已启用高德 JS API 2.0 站内地图，点击标记查看详情。";render();liveSearch()};
+s.onerror=()=>alert("高德 JS API 加载失败，请检查 Key 与域名白名单");document.head.appendChild(s)}
+function drawMarkers(arr){markers.forEach(m=>m.setMap(null));markers=arr.map(p=>{const m=new AMap.Marker({position:[p.lng,p.lat],title:p.name,map:amap});m.on("click",()=>selectPoi(POIS.indexOf(p)));return m});if(markers.length)amap.setFitView(markers)}
+function liveSearch(){ // JS API 实时 POI 搜索示例：海淀充电站
+const ps=new AMap.PlaceSearch({city:"北京",pageSize:5});ps.search("海淀区充电站",(st,res)=>{if(st==="complete"&&res.poiList)console.log("高德实时POI",res.poiList.pois)})}
+["kw","district","type","sort"].forEach(id=>$(id).addEventListener("input",render));
+$("key").value=localStorage.getItem("amapKey")||"";$("sec").value=localStorage.getItem("amapSec")||"";
+render();loadAmap();
+</script>
+</body></html>
